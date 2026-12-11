@@ -1,8 +1,7 @@
 import { PrismaClient } from "@calcom/prisma/client";
+import { RetryingPool, RetryingPrismaPg } from "@calcom/prisma/connection-retry";
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { Pool } from "pg";
 
 const DB_MAX_POOL_CONNECTION = 5;
 
@@ -18,7 +17,7 @@ export interface PrismaServiceOptions {
 export class PrismaWriteService implements OnModuleInit, OnModuleDestroy {
   private logger = new Logger("PrismaWriteService");
   public prisma!: PrismaClient;
-  private pool!: Pool;
+  private pool!: RetryingPool;
 
   constructor(configService?: ConfigService) {
     if (configService) {
@@ -51,16 +50,16 @@ export class PrismaWriteService implements OnModuleInit, OnModuleDestroy {
         maxWriteConnections = 1;
       }
 
-      this.pool = new Pool({
+      this.pool = new RetryingPool({
         connectionString: dbUrl,
         max: maxWriteConnections,
         idleTimeoutMillis: 300000,
       });
 
-      const adapter = new PrismaPg(this.pool);
+      const adapter = new RetryingPrismaPg(this.pool);
       this.prisma = new PrismaClient({ adapter });
     } else {
-      const adapter = new PrismaPg({ connectionString: dbUrl });
+      const adapter = new RetryingPrismaPg({ connectionString: dbUrl });
       this.prisma = new PrismaClient({
         adapter,
       });
