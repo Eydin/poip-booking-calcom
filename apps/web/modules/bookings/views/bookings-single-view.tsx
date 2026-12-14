@@ -3,6 +3,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@radix-ui/react-collapsible";
 import classNames from "classnames";
 import { useSession } from "next-auth/react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -71,6 +72,10 @@ import { timeZone } from "@calcom/web/lib/clock";
 
 import { usePaymentStatus } from "../hooks/usePaymentStatus";
 import type { PageProps } from "./bookings-single-view.getServerSideProps";
+
+const BookingInvoices = dynamic(() =>
+  import("../components/BookingInvoices").then((mod) => mod.BookingInvoices)
+);
 
 const stringToBoolean = z
   .string()
@@ -900,6 +905,9 @@ export default function Success(props: PageProps) {
                         })}
                       </div>
                     </div>
+                    {isHost && !isEmbed && !isCancellationMode && (
+                      <BookingInvoices key={bookingInfo.id} bookingId={bookingInfo.id} />
+                    )}
                     {requiresLoginToUpdate && (
                       <>
                         <hr className="border-subtle mb-8" />

@@ -48,6 +48,7 @@ import {
   checkSheetActive,
   createBookingSheetKeydownHandler,
 } from "../lib/bookingSheetKeyboardHandler";
+import { BookingInvoices } from "./BookingInvoices";
 import { JoinMeetingButton } from "./JoinMeetingButton";
 
 type BookingMetaData = z.infer<typeof bookingMetadataSchema>;
@@ -412,6 +413,10 @@ function BookingDetailsSheetInner({
                     booking={booking}
                     payment={booking.payment[0]}
                   />
+                )}
+
+                {userId && userId === booking.user?.id && (
+                  <BookingInvoices key={booking.id} bookingId={booking.id} />
                 )}
 
                 <SlotsSection booking={booking} />

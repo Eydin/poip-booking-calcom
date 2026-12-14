@@ -665,6 +665,22 @@ Unlike Cal.com's "Open Core" model, Cal.diy has **no commercial/enterprise code*
 
 ## Integrations
 
+### Fakturoid invoices
+
+This optional integration is for one booking organizer and one Fakturoid account. In Fakturoid, open **Settings → User account** and generate [OAuth client credentials](https://www.fakturoid.cz/api/v3/authorization#client-credentials-flow). Set these **server-only** variables on the booking deployment:
+
+| Variable | Value |
+| --- | --- |
+| `FAKTUROID_USER_ID` | Numeric Cal.com user ID of the organizer allowed to issue invoices for their own bookings. Leave unset to disable. |
+| `FAKTUROID_ACCOUNT_SLUG` | Account segment in `https://app.fakturoid.cz/<slug>/invoices`. |
+| `FAKTUROID_CLIENT_ID`, `FAKTUROID_CLIENT_SECRET` | Credentials from Fakturoid, not a Cal.com API key. |
+
+Apply the included migration (`yarn workspace @calcom/prisma db-deploy`) and redeploy. Use separate credentials and a test account for development.
+
+Open a confirmed booking under **Bookings**. Select **Issue invoice** for the booker or a specific class seat. The preview looks up the customer by exact email and uses Fakturoid's currency and VAT settings. Check the gross amount and actual payment date (defaults to today), especially for transfers, deposits or estimated prices. Only confirm after receiving payment. Confirmation creates a contact if needed, issues a numbered invoice and records payment in Fakturoid. It does not charge the customer, change Cal.com's payment status or request an invoice or thank-you email.
+
+Status tracks invoices issued through this integration. Check for older, manually issued invoices separately. If issuance or payment is unconfirmed, follow **Open in Fakturoid** to reconcile it before taking further action. The portal keeps the original reservation to prevent a duplicate. The Fakturoid `custom_id` is `cal-booking-<id>` for a private booking or `cal-seat-<id>` for a class seat.
+
 ### Obtaining the Google API Credentials
 
 1. Open [Google API Console](https://console.cloud.google.com/apis/dashboard). If you don't have a project in your Google Cloud subscription, you'll need to create one before proceeding further. Under Dashboard pane, select Enable APIS and Services.
