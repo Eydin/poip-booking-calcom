@@ -1,3 +1,4 @@
+import { invoiceBooking, invoiceTarget, issueInvoice } from "@calcom/features/bookings/lib/fakturoidInvoice";
 import { MembershipRole } from "@calcom/prisma/enums";
 import authedProcedure from "../../../procedures/authedProcedure";
 import { createTeamPbacProcedure } from "../../../procedures/pbacProcedures";
@@ -86,6 +87,21 @@ export const bookingsRouter = router({
       ctx,
       input,
     });
+  }),
+
+  fakturoidInvoices: authedProcedure.input(invoiceBooking).query(async ({ input, ctx }) => {
+    const { listInvoices } = await import("@calcom/features/bookings/services/FakturoidInvoiceService");
+    return listInvoices(ctx.user, input.bookingId);
+  }),
+
+  fakturoidPreview: authedProcedure.input(invoiceTarget).query(async ({ input, ctx }) => {
+    const { previewInvoice } = await import("@calcom/features/bookings/services/FakturoidInvoiceService");
+    return previewInvoice(ctx.user, input);
+  }),
+
+  issueFakturoidInvoice: authedProcedure.input(issueInvoice).mutation(async ({ input, ctx }) => {
+    const { issuePaidInvoice } = await import("@calcom/features/bookings/services/FakturoidInvoiceService");
+    return issuePaidInvoice(ctx.user, input);
   }),
 
   find: publicProcedure.input(ZFindInputSchema).query(async ({ input, ctx }) => {

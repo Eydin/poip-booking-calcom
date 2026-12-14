@@ -1350,6 +1350,18 @@ model BookingSeat {
   @@index([attendeeId])
 }
 
+model FakturoidInvoice {
+  // A seat can move between bookings. Keep its invoice attached to the seat, not the class.
+  reference String   @id
+  account   String
+  invoiceId Int?
+  number    String?
+  paid      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@unique([account, invoiceId])
+}
+
 model VerifiedNumber {
   id          Int    @id @default(autoincrement())
   userId      Int?
