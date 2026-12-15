@@ -3,40 +3,109 @@
 import type { InvoiceTarget } from "@calcom/features/bookings/lib/fakturoidInvoice";
 import { invoiceMethod, issueInvoice } from "@calcom/features/bookings/lib/fakturoidInvoice";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
+import type { RouterOutputs } from "@calcom/trpc/react";
 import { trpc } from "@calcom/trpc/react";
+import classNames from "@calcom/ui/classNames";
 import { Badge } from "@calcom/ui/components/badge";
 import { Button } from "@calcom/ui/components/button";
 import { Dialog, DialogContent, DialogFooter } from "@calcom/ui/components/dialog";
 import { CheckboxField, inputStyles, TextField } from "@calcom/ui/components/form";
 import { showToast } from "@calcom/ui/components/toast";
-import { useState } from "react";
+import type { ReactNode } from "react";
+import { createContext, useContext, useState } from "react";
+
+type Bookings = RouterOutputs["viewer"]["bookings"];
+const InvoiceListContext = createContext<Bookings["fakturoidInvoicesForBookings"]>(null);
+
+function InvoiceError({ retry }: { retry: () => void }) {
+  const { t } = useLocale();
+  return (
+    <div role="alert" className="text-error text-sm">
+      {t("fakturoid_status_error")}{" "}
+      <Button size="sm" color="secondary" onClick={retry}>
+        {t("retry")}
+      </Button>
+    </div>
+  );
+}
+
+function BookingInvoiceListProvider({ bookingIds, children }: { bookingIds: number[]; children: ReactNode }) {
+  const invoices = trpc.viewer.bookings.fakturoidInvoicesForBookings.useQuery(
+    { bookingIds },
+    { enabled: bookingIds.length > 0 }
+  );
+  return (
+    <InvoiceListContext.Provider value={invoices.isError ? null : (invoices.data ?? null)}>
+      {invoices.isError && <InvoiceError retry={() => invoices.refetch()} />}
+      {children}
+    </InvoiceListContext.Provider>
+  );
+}
+
+function BookingInvoiceRow({ bookingId }: { bookingId: number }) {
+  const invoices = useContext(InvoiceListContext)?.[bookingId];
+  if (!invoices?.length) return null;
+  return <InvoicePanel bookingId={bookingId} invoices={invoices} compact />;
+}
 
 function BookingInvoices({ bookingId }: { bookingId: number }) {
+  const invoices = trpc.viewer.bookings.fakturoidInvoices.useQuery({ bookingId });
+  if (invoices.isError) return <InvoiceError retry={() => invoices.refetch()} />;
+  if (!invoices.data?.length) return null;
+  return <InvoicePanel bookingId={bookingId} invoices={invoices.data} />;
+}
+
+function InvoicePanel({
+  bookingId,
+  invoices,
+  compact = false,
+}: {
+  bookingId: number;
+  invoices: Bookings["fakturoidInvoices"];
+  compact?: boolean;
+}) {
   const { t } = useLocale();
   const [target, setTarget] = useState<InvoiceTarget>();
-  const invoices = trpc.viewer.bookings.fakturoidInvoices.useQuery({ bookingId });
-  if (invoices.isError) {
-    return (
-      <div role="alert">
-        {t("fakturoid_status_error")}{" "}
-        <Button size="sm" color="secondary" onClick={() => invoices.refetch()}>
-          {t("retry")}
-        </Button>
-      </div>
-    );
-  }
-  if (!invoices.data?.length) return null;
+  const [expanded, setExpanded] = useState(false);
+  const inline = compact && invoices.length === 1;
+  const grouped = compact && invoices.length > 1;
+  const visibleInvoices = grouped && !expanded ? [] : invoices;
 
   return (
-    <section className="space-y-2 text-left text-default text-sm">
-      <h3 className="font-medium text-emphasis">{t("fakturoid_invoices")}</h3>
-      {invoices.data.map(({ seatId, name, email, url, number, paid, canIssue }) => (
+    <section aria-label={t("fakturoid_invoices")} className="space-y-2 text-left text-default text-sm">
+      {!compact && <h3 className="font-medium text-emphasis">{t("fakturoid_invoices")}</h3>}
+      {grouped && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={invoices.every((invoice) => invoice.paid) ? "green" : "gray"}>
+            {t("fakturoid_progress", {
+              issued: invoices.filter((invoice) => invoice.number).length,
+              total: invoices.length,
+            })}
+          </Badge>
+          {invoices.some((invoice) => invoice.url && !invoice.paid) && (
+            <Badge variant="orange">{t("fakturoid_needs_review")}</Badge>
+          )}
+          <Button
+            type="button"
+            color="secondary"
+            size="sm"
+            aria-expanded={expanded}
+            EndIcon={expanded ? "chevron-up" : "chevron-down"}
+            onClick={() => setExpanded(!expanded)}>
+            {t("fakturoid_invoices")}
+          </Button>
+        </div>
+      )}
+      {visibleInvoices.map(({ seatId, name, email, url, number, paid, canIssue }) => (
         <div
           key={seatId ?? "booking"}
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-subtle p-3">
-          <div className="min-w-0 space-y-1">
-            <p className="truncate font-medium text-emphasis">{name}</p>
-            {invoices.data.length > 1 && <p className="break-words text-subtle text-xs">{email}</p>}
+          className={classNames(
+            "flex flex-wrap items-center gap-2",
+            !inline && "justify-between rounded-lg border border-subtle p-3"
+          )}>
+          <div className={inline ? "flex flex-wrap items-center gap-1.5" : "min-w-0 space-y-1"}>
+            {!inline && <p className="truncate font-medium text-emphasis">{name}</p>}
+            {invoices.length > 1 && <p className="break-words text-subtle text-xs">{email}</p>}
             {url ? (
               <Badge variant={paid ? "green" : "orange"}>
                 {number ? t("fakturoid_issued", { number }) : t("fakturoid_pending")}
@@ -58,7 +127,11 @@ function BookingInvoices({ bookingId }: { bookingId: number }) {
             </Button>
           )}
           {canIssue && (
-            <Button color="secondary" size="sm" onClick={() => setTarget({ bookingId, seatId })}>
+            <Button
+              type="button"
+              color="secondary"
+              size="sm"
+              onClick={() => setTarget({ bookingId, seatId })}>
               {t("fakturoid_issue")}
             </Button>
           )}
@@ -86,7 +159,10 @@ function InvoiceReview({ target, close }: { target: InvoiceTarget; close: () => 
         "error"
       ),
     onSettled: async () => {
-      await utils.viewer.bookings.fakturoidInvoices.invalidate({ bookingId: target.bookingId });
+      await Promise.all([
+        utils.viewer.bookings.fakturoidInvoices.invalidate({ bookingId: target.bookingId }),
+        utils.viewer.bookings.fakturoidInvoicesForBookings.invalidate(),
+      ]);
       close();
     },
   });
@@ -97,7 +173,11 @@ function InvoiceReview({ target, close }: { target: InvoiceTarget; close: () => 
       onOpenChange={(open) => {
         if (!open && !issue.isPending) close();
       }}>
-      <DialogContent title={t("fakturoid_review")} enableOverflow preventCloseOnOutsideClick>
+      <DialogContent
+        title={t("fakturoid_review")}
+        aria-label={t("fakturoid_review")}
+        enableOverflow
+        preventCloseOnOutsideClick>
         {preview.isPending && <p role="status">{t("loading")}</p>}
         {preview.isError && (
           <p role="alert">
@@ -200,4 +280,4 @@ function InvoiceReview({ target, close }: { target: InvoiceTarget; close: () => 
   );
 }
 
-export { BookingInvoices };
+export { BookingInvoiceListProvider, BookingInvoiceRow, BookingInvoices };

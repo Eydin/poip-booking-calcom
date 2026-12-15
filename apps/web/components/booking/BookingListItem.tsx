@@ -40,10 +40,11 @@ import { Tooltip } from "@calcom/ui/components/tooltip";
 
 import assignmentReasonBadgeTitleMap from "@lib/booking/assignmentReasonBadgeTitleMap";
 
-import { WrongAssignmentDialog } from "../dialog/WrongAssignmentDialog";
+import { BookingInvoiceRow } from "../../modules/bookings/components/BookingInvoices";
 import { buildBookingLink } from "../../modules/bookings/lib/buildBookingLink";
 import { useBookingDetailsSheetStore } from "../../modules/bookings/store/bookingDetailsSheetStore";
 import type { BookingAttendee } from "../../modules/bookings/types";
+import { WrongAssignmentDialog } from "../dialog/WrongAssignmentDialog";
 import { AcceptBookingButton } from "./AcceptBookingButton";
 import { RejectBookingButton } from "./RejectBookingButton";
 import { BookingActionsDropdown } from "./actions/BookingActionsDropdown";
@@ -341,10 +342,11 @@ function BookingListItem(booking: BookingItemProps) {
             </ConditionalLink>
           </div>
         </div>
-        <div
-          data-testid="title-and-attendees"
-          className={classNames("flex-1 px-4", isRejected && "line-through")}>
-          <ConditionalLink onClick={onClick} bookingLink={bookingLink} className="flex h-full flex-col">
+        <div data-testid="title-and-attendees" className="flex min-w-0 flex-1 flex-col px-4">
+          <ConditionalLink
+            onClick={onClick}
+            bookingLink={bookingLink}
+            className={classNames("flex flex-1 flex-col", isRejected && "line-through")}>
             {/* Time and Badges for mobile */}
             <div className="w-full pb-2 pt-4 sm:hidden">
               <div className="flex w-full items-center justify-between sm:hidden">
@@ -468,6 +470,9 @@ function BookingListItem(booking: BookingItemProps) {
               )}
             </div>
           </ConditionalLink>
+          {booking.loggedInUser.userId && booking.loggedInUser.userId === booking.user?.id && (
+            <BookingInvoiceRow bookingId={booking.id} />
+          )}
         </div>
         <div className="flex flex-col flex-wrap items-end justify-end gap-2 py-4 pl-4 text-right text-sm font-medium ltr:pr-4 rtl:pl-4 sm:flex-shrink-0 sm:flex-row sm:flex-nowrap sm:items-start sm:pl-0">
           {shouldShowPendingActions(actionContext) && (

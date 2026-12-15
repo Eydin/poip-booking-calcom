@@ -27,6 +27,7 @@ import {
 } from "../store/bookingDetailsSheetStore";
 import type { BookingListingStatus, BookingsGetOutput, RowData } from "../types";
 import { BookingDetailsSheet } from "./BookingDetailsSheet";
+import { BookingInvoiceListProvider } from "./BookingInvoices";
 import { BookingList } from "./BookingList";
 import { ViewToggleButton } from "./ViewToggleButton";
 
@@ -121,6 +122,9 @@ function BookingListInner({
     status,
     userTimeZone: user?.timeZone,
   });
+  const invoiceBookingIds = finalData.flatMap((row) =>
+    row.type === "data" && user?.id && row.booking.user?.id === user.id ? [row.booking.id] : []
+  );
 
   const getFacetedUniqueValues = useFacetedUniqueValues({
     canReadOthersBookings: permissions.canReadOthersBookings,
@@ -207,14 +211,16 @@ function BookingListInner({
         <WipeMyCalActionButton className="mt-4" bookingStatus={status} bookingsEmpty={isEmpty} />
       )}
       <div className="mt-4">
-        <BookingList
-          status={status}
-          table={table}
-          isPending={isPending}
-          totalRowCount={totalRowCount}
-          ErrorView={ErrorView}
-          hasError={hasError}
-        />
+        <BookingInvoiceListProvider bookingIds={invoiceBookingIds}>
+          <BookingList
+            status={status}
+            table={table}
+            isPending={isPending}
+            totalRowCount={totalRowCount}
+            ErrorView={ErrorView}
+            hasError={hasError}
+          />
+        </BookingInvoiceListProvider>
       </div>
 
       {bookingsV3Enabled && (
