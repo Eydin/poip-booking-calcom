@@ -98,7 +98,7 @@ async function connect(user: Organizer) {
         invoice.pick({ id: true, number: true, status: true, custom_id: true }).array()
       );
       if (matches.length > 1 || matches.some((doc) => doc.custom_id !== reference)) {
-        throw ErrorWithCode.Factory.BadRequest("fakturoid_duplicate");
+        throw ErrorWithCode.Factory.BookingConflict("fakturoid_duplicate");
       }
       const [doc] = matches;
       if (doc) return { invoiceId: doc.id, number: doc.number, paid: doc.status === "paid" };
@@ -106,11 +106,30 @@ async function connect(user: Organizer) {
   };
 }
 
+function invoicePayers<T extends { email: string; bookingSeat: { id: number } | null }>(booking: {
+  id: number;
+  attendees: T[];
+  responses: unknown;
+  eventType: { seatsPerTimeSlot: number | null } | null;
+}) {
+  const seated = booking.eventType?.seatsPerTimeSlot || booking.attendees.some((a) => a.bookingSeat);
+  const primary = z.object({ email: z.string() }).safeParse(booking.responses);
+  const booker = booking.attendees.find((a) => a.email.toLowerCase() === primary.data?.email.toLowerCase());
+  const primaryAttendees = booker ? [booker] : booking.attendees.slice(0, 1);
+  const payers = seated ? booking.attendees.filter((a) => a.bookingSeat) : primaryAttendees;
+  return payers.map((attendee) => ({
+    ...attendee,
+    seatId: attendee.bookingSeat?.id ?? null,
+    reference: attendee.bookingSeat ? `cal-seat-${attendee.bookingSeat.id}` : `cal-booking-${booking.id}`,
+  }));
+}
+
 async function recipients(user: Organizer, bookingId: number) {
   if (String(user.id) !== process.env.FAKTUROID_USER_ID) throw ErrorWithCode.Factory.Forbidden();
   const booking = await prisma.booking.findFirst({
     where: { id: bookingId, userId: user.id },
     select: {
+      id: true,
       status: true,
       rescheduled: true,
       startTime: true,
@@ -137,18 +156,10 @@ async function recipients(user: Organizer, bookingId: number) {
     },
   });
   if (!booking) throw ErrorWithCode.Factory.BookingNotFound();
-  const seated = booking.eventType?.seatsPerTimeSlot || booking.attendees.some((a) => a.bookingSeat);
-  const primary = z.object({ email: z.string() }).safeParse(booking.responses);
-  const booker = booking.attendees.find((a) => a.email.toLowerCase() === primary.data?.email.toLowerCase());
-  const primaryAttendees = booker ? [booker] : booking.attendees.slice(0, 1);
-  const payers = seated ? booking.attendees.filter((a) => a.bookingSeat) : primaryAttendees;
   return {
     booking,
-    payers: payers.map(({ name, email, bookingSeat }) => ({
-      name,
-      email,
-      seatId: bookingSeat?.id ?? null,
-      reference: bookingSeat ? `cal-seat-${bookingSeat.id}` : `cal-booking-${bookingId}`,
+    payers: invoicePayers(booking).map(({ bookingSeat, ...payer }) => ({
+      ...payer,
       metadata: bookingSeat ? bookingSeat.metadata : booking.metadata,
       answers: bookingSeat
         ? z.object({ responses: z.unknown() }).safeParse(bookingSeat.data).data?.responses
@@ -233,7 +244,7 @@ async function prepare(user: Organizer, { bookingId, seatId }: InvoiceTarget) {
     throw ErrorWithCode.Factory.BadRequest("fakturoid_email");
   }
   if (await prisma.fakturoidInvoice.findUnique({ where: { reference }, select: { reference: true } })) {
-    throw ErrorWithCode.Factory.BadRequest("fakturoid_duplicate");
+    throw ErrorWithCode.Factory.BookingConflict("fakturoid_duplicate");
   }
   const [api, price] = await Promise.all([connect(user), getPrice(bookingId, data, payer)]);
   const [issuer, subjects] = await Promise.all([
@@ -275,11 +286,9 @@ async function prepare(user: Organizer, { bookingId, seatId }: InvoiceTarget) {
   return { api, reference, customer, preview: { ...draft, billingDetails, revision } };
 }
 
-export async function listInvoices(user: Organizer, bookingId: number) {
-  if (String(user.id) !== process.env.FAKTUROID_USER_ID) return [];
-  const { booking, payers } = await recipients(user, bookingId);
+async function invoiceLinks(user: Organizer, references: string[]) {
   const links = await prisma.fakturoidInvoice.findMany({
-    where: { reference: { in: payers.map((p) => p.reference) } },
+    where: { reference: { in: references } },
     select: { reference: true, account: true, invoiceId: true, number: true, paid: true },
   });
   // Reconcile lost responses by reading the remote document, never by repeating a financial write.
@@ -306,19 +315,59 @@ export async function listInvoices(user: Organizer, bookingId: number) {
       }
     });
   }
-  return payers.map(({ name, email, seatId, reference }) => {
-    const link = byReference.get(reference);
-    const url = link && `https://app.fakturoid.cz/${link.account}/invoices`;
-    return {
-      name,
-      email,
-      seatId,
-      number: link?.number,
-      paid: link?.paid,
-      url: link?.invoiceId ? `${url}/${link.invoiceId}` : url,
-      canIssue: !link && booking.status === "ACCEPTED" && !booking.rescheduled && !!booking.eventType,
-    };
+  return byReference;
+}
+
+export async function listInvoicesForBookings(user: Organizer, bookingIds: number[]) {
+  if (String(user.id) !== process.env.FAKTUROID_USER_ID) return null;
+  const bookings = await prisma.booking.findMany({
+    where: { id: { in: bookingIds }, userId: user.id },
+    select: {
+      id: true,
+      status: true,
+      rescheduled: true,
+      responses: true,
+      eventType: { select: { seatsPerTimeSlot: true } },
+      attendees: {
+        orderBy: { id: "asc" },
+        select: { name: true, email: true, bookingSeat: { select: { id: true } } },
+      },
+    },
   });
+  const groups = bookings.map((booking) => ({
+    id: booking.id,
+    canIssue: booking.status === "ACCEPTED" && !booking.rescheduled && !!booking.eventType,
+    payers: invoicePayers(booking),
+  }));
+  const links = await invoiceLinks(
+    user,
+    groups.flatMap(({ payers }) => payers.map((p) => p.reference))
+  );
+  return Object.fromEntries(
+    groups.map(({ id, canIssue, payers }) => {
+      const invoices = payers.map(({ name, email, seatId, reference }) => {
+        const link = links.get(reference);
+        const url = link && `https://app.fakturoid.cz/${link.account}/invoices`;
+        return {
+          name,
+          email,
+          seatId,
+          number: link?.number,
+          paid: link?.paid,
+          url: link?.invoiceId ? `${url}/${link.invoiceId}` : url,
+          canIssue: !link && canIssue,
+        };
+      });
+      return [id, invoices] as const;
+    })
+  );
+}
+
+export async function listInvoices(user: Organizer, bookingId: number) {
+  const invoices = await listInvoicesForBookings(user, [bookingId]);
+  if (!invoices) return [];
+  if (!invoices[bookingId]) throw ErrorWithCode.Factory.BookingNotFound();
+  return invoices[bookingId];
 }
 
 export async function previewInvoice(user: Organizer, input: InvoiceTarget) {
@@ -336,7 +385,7 @@ export async function issuePaidInvoice(user: Organizer, input: IssueInvoice) {
     data: [{ reference, account: api.slug, ...existing }],
     skipDuplicates: true,
   });
-  if (existing || !claim.count) throw ErrorWithCode.Factory.BadRequest("fakturoid_duplicate");
+  if (existing || !claim.count) throw ErrorWithCode.Factory.BookingConflict("fakturoid_duplicate");
   let submitted = false;
   let created: z.infer<typeof invoice>;
   try {

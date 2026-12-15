@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const invoiceBooking = z.object({ bookingId: z.number().int().positive() });
+export const invoicePage = z.object({ bookingIds: invoiceBooking.shape.bookingId.array().min(1).max(100) });
 export const invoiceTarget = invoiceBooking.extend({ seatId: z.number().int().positive().nullable() });
 export const invoiceMethod = z.enum(["bank", "card", "paypal", "cash"]);
 export const issueInvoice = invoiceTarget.extend({

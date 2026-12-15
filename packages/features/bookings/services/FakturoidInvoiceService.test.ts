@@ -1,7 +1,12 @@
 import db from "@calcom/testing/lib/__mocks__/prisma";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { issueInvoice } from "../lib/fakturoidInvoice";
-import { issuePaidInvoice, listInvoices, previewInvoice } from "./FakturoidInvoiceService";
+import {
+  issuePaidInvoice,
+  listInvoices,
+  listInvoicesForBookings,
+  previewInvoice,
+} from "./FakturoidInvoiceService";
 
 const host = { id: 5, email: "host@example.org", timeZone: "Europe/Prague" };
 const target = { bookingId: 10, seatId: 12 };
@@ -89,8 +94,49 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it("loads private and class invoice links together without including another organizer's bookings", async () => {
+  await db.eventType.create({ data: { id: 2, slug: "private", title: "Private", length: 60 } });
+  const appointment = {
+    title: "Private",
+    eventTypeId: 2,
+    startTime: new Date("2027-01-17T10:00Z"),
+    endTime: new Date("2027-01-17T11:00Z"),
+  };
+  await db.booking.createMany({
+    data: [
+      { ...appointment, id: 12, uid: "private", userId: host.id, status: "ACCEPTED" },
+      { ...appointment, id: 14, uid: "cancelled", userId: host.id, status: "CANCELLED" },
+      { ...appointment, id: 15, uid: "other", userId: 7, status: "ACCEPTED" },
+    ],
+  });
+  await db.attendee.createMany({
+    data: [12, 14, 15].map((bookingId) => ({
+      bookingId,
+      name: "Booker",
+      email: "client@example.org",
+      timeZone: "UTC",
+    })),
+  });
+  await db.fakturoidInvoice.create({
+    data: { reference: "cal-seat-12", account: "example", invoiceId: 45, number: "2027-01", paid: true },
+  });
+  const findLinks = vi.spyOn(db.fakturoidInvoice, "findMany");
+  const rows = await listInvoicesForBookings(host, [10, 12, 14, 15]);
+  expect(findLinks).toHaveBeenCalledTimes(1);
+  expect(rows?.[10]).toMatchObject([
+    { seatId: 12, number: "2027-01", paid: true, canIssue: false },
+    { seatId: 13, canIssue: true },
+  ]);
+  expect(rows?.[12]).toMatchObject([{ seatId: null, canIssue: true }]);
+  expect(rows?.[14]).toMatchObject([{ canIssue: false }]);
+  expect(rows?.[15]).toBeUndefined();
+  expect(await listInvoicesForBookings({ ...host, id: 7 }, [15])).toBeNull();
+  expect(request).not.toHaveBeenCalled();
 });
 
 async function approval() {

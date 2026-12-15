@@ -1,5 +1,11 @@
-import { invoiceBooking, invoiceTarget, issueInvoice } from "@calcom/features/bookings/lib/fakturoidInvoice";
+import {
+  invoiceBooking,
+  invoicePage,
+  invoiceTarget,
+  issueInvoice,
+} from "@calcom/features/bookings/lib/fakturoidInvoice";
 import { MembershipRole } from "@calcom/prisma/enums";
+import { convertErrorWithCodeToTRPCError } from "../../../lib/toTRPCError";
 import authedProcedure from "../../../procedures/authedProcedure";
 import { createTeamPbacProcedure } from "../../../procedures/pbacProcedures";
 import publicProcedure from "../../../procedures/publicProcedure";
@@ -19,6 +25,11 @@ import { ZReportWrongAssignmentInputSchema } from "./reportWrongAssignment.schem
 import { ZRequestRescheduleInputSchema } from "./requestReschedule.schema";
 import { ZUpdateWrongAssignmentReportStatusInputSchema } from "./updateWrongAssignmentReportStatus.schema";
 import { bookingsProcedure } from "./util";
+
+// Convert before tRPC wraps a rejected resolver as an internal server error.
+function rethrowInvoiceError(error: unknown): never {
+  throw convertErrorWithCodeToTRPCError(error);
+}
 
 export const bookingsRouter = router({
   get: authedProcedure.input(ZGetInputSchema).query(async ({ input, ctx }) => {
@@ -94,14 +105,21 @@ export const bookingsRouter = router({
     return listInvoices(ctx.user, input.bookingId);
   }),
 
+  fakturoidInvoicesForBookings: authedProcedure.input(invoicePage).query(async ({ input, ctx }) => {
+    const { listInvoicesForBookings } = await import(
+      "@calcom/features/bookings/services/FakturoidInvoiceService"
+    );
+    return listInvoicesForBookings(ctx.user, input.bookingIds);
+  }),
+
   fakturoidPreview: authedProcedure.input(invoiceTarget).query(async ({ input, ctx }) => {
     const { previewInvoice } = await import("@calcom/features/bookings/services/FakturoidInvoiceService");
-    return previewInvoice(ctx.user, input);
+    return previewInvoice(ctx.user, input).catch(rethrowInvoiceError);
   }),
 
   issueFakturoidInvoice: authedProcedure.input(issueInvoice).mutation(async ({ input, ctx }) => {
     const { issuePaidInvoice } = await import("@calcom/features/bookings/services/FakturoidInvoiceService");
-    return issuePaidInvoice(ctx.user, input);
+    return issuePaidInvoice(ctx.user, input).catch(rethrowInvoiceError);
   }),
 
   find: publicProcedure.input(ZFindInputSchema).query(async ({ input, ctx }) => {
