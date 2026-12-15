@@ -798,6 +798,7 @@ type CustomUserOptsKeys =
   | "role"
   | "identityProvider";
 type CustomUserOpts = Partial<Pick<User, CustomUserOptsKeys>> & {
+  fixtureUserId?: number;
   timeZone?: TimeZoneEnum;
   eventTypes?: SupportedTestEventTypes[];
   // ignores adding the worker-index after username
@@ -829,6 +830,7 @@ const createUser = (
   const defaultPassword = opts?.password ?? `${uname.charAt(0).toUpperCase()}${uname.slice(1)}1`;
 
   return {
+    id: opts?.fixtureUserId,
     username: uname,
     name: opts?.name,
     email: opts?.email ?? `${uname}@${emailDomain}`,

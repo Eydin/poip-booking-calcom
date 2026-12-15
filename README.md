@@ -677,9 +677,13 @@ This optional integration is for one booking organizer and one Fakturoid account
 
 Apply the included migration (`yarn workspace @calcom/prisma db-deploy`) and redeploy. Use separate credentials and a test account for development.
 
-Open a confirmed booking under **Bookings**. Select **Issue invoice** for the booker or a specific class seat. The preview looks up the customer by exact email and uses Fakturoid's currency and VAT settings. Check the gross amount and actual payment date (defaults to today), especially for transfers, deposits or estimated prices. Only confirm after receiving payment. Confirmation creates a contact if needed, issues a numbered invoice and records payment in Fakturoid. It does not charge the customer, change Cal.com's payment status or request an invoice or thank-you email.
+In the **Bookings** list, each organizer-owned booking shows its invoice status. Select **Issue invoice** on a confirmed booking or **Open in Fakturoid** for an existing invoice. For a class with multiple attendees, expand **Fakturoid invoices** next to the invoiced count to choose a seat. These actions are also available in booking details.
+
+The preview looks up the customer by exact email and uses Fakturoid's currency and VAT settings. Check the gross amount and actual payment date (defaults to today), especially for transfers, deposits or estimated prices. Only confirm after receiving payment. Confirmation creates a contact if needed, issues a numbered invoice and records payment in Fakturoid. It does not charge the customer, change Cal.com's payment status or request an invoice or thank-you email.
 
 Status tracks invoices issued through this integration. Check for older, manually issued invoices separately. If issuance or payment is unconfirmed, follow **Open in Fakturoid** to reconcile it before taking further action. The portal keeps the original reservation to prevent a duplicate. The Fakturoid `custom_id` is `cal-booking-<id>` for a private booking or `cal-seat-<id>` for a class seat.
+
+To test issuance, use a migrated test database and a local web build. Leave port 3000 free so Playwright starts its own server with dummy Fakturoid credentials. Set `PLAYWRIGHT_HEADLESS=1` and run `yarn e2e fakturoid-invoice.e2e.ts`. The test simulates Fakturoid's API and checks that a second tab cannot issue a duplicate after the first tab reloads.
 
 ### Obtaining the Google API Credentials
 

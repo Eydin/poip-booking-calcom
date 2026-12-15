@@ -234,6 +234,7 @@ const nextConfig = (phase: string): NextConfig => {
       "jose",
     ],
     experimental: {
+      testProxy: process.env.NEXT_PUBLIC_IS_E2E === "1" && process.env.PLAYWRIGHT_TEST_PROXY === "1",
       optimizePackageImports: ["@calcom/ui"],
     },
     productionBrowserSourceMaps: true,

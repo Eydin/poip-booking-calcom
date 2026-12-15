@@ -1,6 +1,7 @@
 import type { Frame, PlaywrightTestConfig } from "@playwright/test";
 import { devices, expect } from "@playwright/test";
 import dotEnv from "dotenv";
+import { randomInt } from "node:crypto";
 import * as os from "node:os";
 import * as path from "node:path";
 
@@ -26,11 +27,22 @@ const headless = !!process.env.CI || !!process.env.PLAYWRIGHT_HEADLESS;
 const IS_EMBED_TEST = process.argv.some((a) => a.startsWith("--project=@calcom/embed-core"));
 const IS_EMBED_REACT_TEST = process.argv.some((a) => a.startsWith("--project=@calcom/embed-react"));
 
+// The server starts before fixtures create the organizer. Share a test-only ID with its worker.
+process.env.PLAYWRIGHT_FAKTUROID_USER_ID ??= String(randomInt(1_000_000_000, 2_000_000_000));
+
 // Suppress all webServer logs to reduce noise during E2E tests
 const webServer: PlaywrightTestConfig["webServer"] = [
   {
-    command:
-      "yarn workspace @calcom/web copy-app-store-static && NEXT_PUBLIC_IS_E2E=1 NODE_OPTIONS='--dns-result-order=ipv4first' yarn workspace @calcom/web start -p 3000",
+    command: "yarn workspace @calcom/web copy-app-store-static && yarn workspace @calcom/web start -p 3000",
+    env: {
+      NEXT_PUBLIC_IS_E2E: "1",
+      NODE_OPTIONS: "--dns-result-order=ipv4first",
+      PLAYWRIGHT_TEST_PROXY: "1",
+      FAKTUROID_USER_ID: process.env.PLAYWRIGHT_FAKTUROID_USER_ID,
+      FAKTUROID_ACCOUNT_SLUG: "cal-playwright",
+      FAKTUROID_CLIENT_ID: "playwright-client",
+      FAKTUROID_CLIENT_SECRET: "playwright-only",
+    },
     port: 3000,
     timeout: 60_000,
     reuseExistingServer: !process.env.CI,
